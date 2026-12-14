@@ -9,9 +9,9 @@ from rich.style import Style
 from rich.text import Text
 
 from .cached_object import CachedObject
+from .config import box_type
 from .filter import Filter
 from .stack import Stack, StackFrame
-from .config import box_type
 
 console = Console()
 
@@ -90,7 +90,7 @@ class Explorer:
             self.state = get_state(self.cached_obj)
 
     def get_layout(self) -> Layout:
-        """ Return the layout of the object explorer. This will be a list of lines representing the object attributes/keys/vals we are exploring """
+        """Return the layout of the object explorer. This will be a list of lines representing the object attributes/keys/vals we are exploring"""
         explorer_layout = Layout(size=self.layout_width)
 
         if self.state == ExplorerState.dict:
@@ -104,17 +104,13 @@ class Explorer:
 
         if self.filter.layout.visible:
             combined_layout = Layout()
-            combined_layout.split_column(
-                top_panel, self.filter.get_layout(self.text_width)
-            )
+            combined_layout.split_column(top_panel, self.filter.get_layout(self.text_width))
             explorer_layout.update(combined_layout)
         elif self.stack.layout.visible:
             combined_layout = Layout()
             combined_layout.split_column(
                 top_panel,
-                self.stack.get_layout(
-                    width=self.text_width, current_obj=self.cached_obj
-                ),
+                self.stack.get_layout(width=self.text_width, current_obj=self.cached_obj),
             )
             explorer_layout.update(combined_layout)
         else:
@@ -130,12 +126,10 @@ class Explorer:
             # Reset the public index / window in case applying a filter has now moved the index
             # farther down than it can access on the filtered attributes
             if self.public_index >= len(self.cached_obj.filtered_public_attributes):
-                self.public_index = max(
-                    0, len(self.cached_obj.filtered_public_attributes) - 1
-                )
+                self.public_index = max(0, len(self.cached_obj.filtered_public_attributes) - 1)
                 self.public_window = max(0, self.public_index - self.num_lines)
 
-            for index, (attr, cached_obj) in enumerate(
+            for index, (_attr, cached_obj) in enumerate(
                 self.cached_obj.filtered_public_attributes.items()
             ):
                 line = cached_obj.text.copy()
@@ -159,17 +153,12 @@ class Explorer:
                 f"[white]([/white][magenta]{self.public_index + 1 if self.cached_obj.filtered_public_attributes else 0}"
                 f"[/magenta][white]/[/white][magenta]{len(self.cached_obj.filtered_public_attributes)}[/magenta][white])"
             )
-            if (
-                len(console.render_str(subtitle_help + subtitle_index))
-                >= self.text_width - 2
-            ):
+            if len(console.render_str(subtitle_help + subtitle_index)) >= self.text_width - 2:
                 subtitle = subtitle_index
             else:
                 subtitle = subtitle_help + subtitle_index
             if lines == []:
-                lines.append(
-                    Text("No public attributes", style=Style(color="red", italic=True))
-                )
+                lines.append(Text("No public attributes", style=Style(color="red", italic=True)))
 
             lines = lines[self.public_window : self.public_window + self.num_lines + 1]
 
@@ -177,12 +166,10 @@ class Explorer:
             # Reset the private index / window in case applying a filter has now moved the index
             # farther down than it can access on the filtered attributes
             if self.private_index >= len(self.cached_obj.filtered_private_attributes):
-                self.private_index = max(
-                    0, len(self.cached_obj.filtered_private_attributes) - 1
-                )
+                self.private_index = max(0, len(self.cached_obj.filtered_private_attributes) - 1)
                 self.private_window = max(0, self.private_index - self.num_lines)
 
-            for index, (attr, cached_obj) in enumerate(
+            for index, (_attr, cached_obj) in enumerate(
                 self.cached_obj.filtered_private_attributes.items()
             ):
                 line = cached_obj.text.copy()
@@ -208,9 +195,7 @@ class Explorer:
                 f"[/magenta][white]/[/white][magenta]{len(self.cached_obj.filtered_private_attributes)}[/magenta][white])"
             )
             if lines == []:
-                lines.append(
-                    Text("No private attributes", style=Style(color="red", italic=True))
-                )
+                lines.append(Text("No private attributes", style=Style(color="red", italic=True)))
 
             lines = lines[self.private_window : self.private_window + self.num_lines]
 
@@ -252,7 +237,7 @@ class Explorer:
 
     @property
     def dict_panel(self) -> Panel:
-        """ Return the dictionary explorer layout """
+        """Return the dictionary explorer layout"""
 
         # Reset the dict index / window in case applying a filter has now moved the index
         # farther down than it can access on the filtered attributes
@@ -276,9 +261,7 @@ class Explorer:
         end = start + num_lines
         index = start
 
-        for attr, (line, cached_obj) in list(self.cached_obj.filtered_dict.items())[
-            start:end
-        ]:
+        for _attr, (line, _cached_obj) in list(self.cached_obj.filtered_dict.items())[start:end]:
             new_line = line.copy()
             if index == self.dict_index:
                 new_line.style = Style(reverse=True)
@@ -320,7 +303,7 @@ class Explorer:
 
     @property
     def list_panel(self) -> Panel:
-        """ TODO """
+        """TODO"""
         # Reset the list index / window in case applying a filter has now moved the index
         # farther down than it can access on the filtered attributes
         if self.list_index >= len(self.cached_obj.filtered_list):
@@ -349,7 +332,7 @@ class Explorer:
         end = start + num_lines
         index = start
 
-        for line, cached_obj in self.cached_obj.filtered_list[start:end]:
+        for line, _cached_obj in self.cached_obj.filtered_list[start:end]:
             new_line = line.copy()
 
             if index == self.list_index:
@@ -392,7 +375,7 @@ class Explorer:
         )
 
     def explore_selected_object(self) -> Optional[CachedObject]:
-        """ TODO """
+        """TODO"""
 
         # Save current stack as a frame
         current_frame = StackFrame(
@@ -426,7 +409,7 @@ class Explorer:
         return None
 
     def explore_parent_obj(self):
-        """ Go back to exploring the parent obj of the current obj """
+        """Go back to exploring the parent obj of the current obj"""
         stack_frame = self.stack.pop()
         if stack_frame:
             self.cached_obj = stack_frame.cached_obj
@@ -461,7 +444,7 @@ class Explorer:
         return self.cached_obj
 
     def move_up(self):
-        """ Move the current selection up one """
+        """Move the current selection up one"""
         if self.state == ExplorerState.public:
             if self.public_index > 0:
                 self.public_index -= 1
@@ -491,15 +474,13 @@ class Explorer:
                 self.list_window -= 1
 
     def move_down(self):
-        """ Move the current selection down one """
+        """Move the current selection down one"""
         if self.state == ExplorerState.public:
             if self.public_index < self.num_filtered_attributes - 1:
                 self.public_index += 1
                 if self.public_index >= self.public_window + self.num_lines:
                     self.public_window += 1
-            elif (
-                self.public_window == self.num_filtered_attributes - self.num_lines + 1
-            ):
+            elif self.public_window == self.num_filtered_attributes - self.num_lines + 1:
                 self.public_window += 1
 
         elif self.state == ExplorerState.private:
@@ -507,9 +488,7 @@ class Explorer:
                 self.private_index += 1
                 if self.private_index >= self.private_window + self.num_lines:
                     self.private_window += 1
-            elif (
-                self.private_window == self.num_filtered_attributes - self.num_lines + 1
-            ):
+            elif self.private_window == self.num_filtered_attributes - self.num_lines + 1:
                 self.private_window += 1
 
         elif self.state == ExplorerState.dict:
@@ -560,33 +539,25 @@ class Explorer:
             self.public_index = self.num_filtered_attributes - 1
             self.public_window = max(
                 0,
-                self.public_index
-                - self.num_lines
-                + (1 if self.num_hidden_attributes == 0 else 2),
+                self.public_index - self.num_lines + (1 if self.num_hidden_attributes == 0 else 2),
             )
         elif self.state == ExplorerState.private:
             self.private_index = self.num_filtered_attributes - 1
             self.private_window = max(
                 0,
-                self.private_index
-                - self.num_lines
-                + (1 if self.num_hidden_attributes == 0 else 2),
+                self.private_index - self.num_lines + (1 if self.num_hidden_attributes == 0 else 2),
             )
         elif self.state == ExplorerState.dict:
             self.dict_index = self.num_filtered_attributes - 1
             self.dict_window = max(
                 0,
-                self.dict_index
-                - self.num_lines
-                + (3 if self.num_hidden_attributes == 0 else 4),
+                self.dict_index - self.num_lines + (3 if self.num_hidden_attributes == 0 else 4),
             )
         elif self.state in (ExplorerState.list, ExplorerState.tuple, ExplorerState.set):
             self.list_index = self.num_filtered_attributes - 1
             self.list_window = max(
                 0,
-                self.list_index
-                - self.num_lines
-                + (3 if self.num_hidden_attributes == 0 else 4),
+                self.list_index - self.num_lines + (3 if self.num_hidden_attributes == 0 else 4),
             )
 
     def copy(self):
@@ -630,7 +601,7 @@ class Explorer:
 
     @property
     def num_attributes(self) -> int:
-        """ Return the number of attributes of the current cached object """
+        """Return the number of attributes of the current cached object"""
         if self.state == ExplorerState.public:
             return self.cached_obj.num_public_attributes
         elif self.state == ExplorerState.private:
@@ -640,7 +611,7 @@ class Explorer:
 
     @property
     def num_filtered_attributes(self) -> int:
-        """ Return the number of filtered attributes """
+        """Return the number of filtered attributes"""
         if self.state == ExplorerState.public:
             return self.cached_obj.num_filtered_public_attributes
         elif self.state == ExplorerState.private:
@@ -668,18 +639,14 @@ class Explorer:
 
     @property
     def selected_object(self) -> CachedObject:
-        """ Return the currently selected cached object """
+        """Return the currently selected cached object"""
         try:
             if self.state == ExplorerState.public:
-                attr = list(self.cached_obj.filtered_public_attributes.keys())[
-                    self.public_index
-                ]
+                attr = list(self.cached_obj.filtered_public_attributes.keys())[self.public_index]
                 return self.cached_obj.filtered_public_attributes[attr]
 
             elif self.state == ExplorerState.private:
-                attr = list(self.cached_obj.filtered_private_attributes.keys())[
-                    self.private_index
-                ]
+                attr = list(self.cached_obj.filtered_private_attributes.keys())[self.private_index]
                 return self.cached_obj.filtered_private_attributes[attr]
 
             elif self.state == ExplorerState.dict:
@@ -709,7 +676,7 @@ class Explorer:
 
     @property
     def text_width(self):
-        """ Return the width of text allowed within the panel """
+        """Return the width of text allowed within the panel"""
         return self.layout_width - 4
 
     def increase_width(self):

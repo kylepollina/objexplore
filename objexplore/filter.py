@@ -41,35 +41,35 @@ def isbuiltin(cached_obj: CachedObject):
 
 
 def isint(cached_obj: CachedObject):
-    return type(cached_obj.obj) == int
+    return type(cached_obj.obj) is int
 
 
 def isstr(cached_obj: CachedObject):
-    return type(cached_obj.obj) == str
+    return type(cached_obj.obj) is str
 
 
 def isfloat(cached_obj: CachedObject):
-    return type(cached_obj.obj) == float
+    return type(cached_obj.obj) is float
 
 
 def isbool(cached_obj: CachedObject):
-    return type(cached_obj.obj) == bool
+    return type(cached_obj.obj) is bool
 
 
 def isdict(cached_obj: CachedObject):
-    return type(cached_obj.obj) == dict
+    return type(cached_obj.obj) is dict
 
 
 def islist(cached_obj: CachedObject):
-    return type(cached_obj.obj) == list
+    return type(cached_obj.obj) is list
 
 
 def istuple(cached_obj: CachedObject):
-    return type(cached_obj.obj) == tuple
+    return type(cached_obj.obj) is tuple
 
 
 def isset(cached_obj: CachedObject):
-    return type(cached_obj.obj) == set
+    return type(cached_obj.obj) is set
 
 
 @rich.repr.auto
@@ -114,25 +114,19 @@ class Filter:
         self.index = len(self.filters) - 1
 
     def get_enabled_filters(self) -> list:
-        return [
-            function
-            for name, (enabled, function) in self.filters.items()
-            if enabled is True
-        ]
+        return [function for name, (enabled, function) in self.filters.items() if enabled is True]
 
     @property
     def selected_filter(self):
         return list(self.filters.keys())[self.index]
 
     def toggle(self, cached_obj: CachedObject):
-        """ Toggle the selected filter on or off and update the cached_obj filters with the new filters """
-        self.filters[self.selected_filter][0] = not self.filters[self.selected_filter][
-            0
-        ]
+        """Toggle the selected filter on or off and update the cached_obj filters with the new filters"""
+        self.filters[self.selected_filter][0] = not self.filters[self.selected_filter][0]
         cached_obj.set_filters(self.get_enabled_filters(), self.search_filter)
 
     def clear_filters(self, cached_obj: CachedObject):
-        for name, filter_data in self.filters.copy().items():
+        for name, _filter_data in self.filters.copy().items():
             self.filters[name][0] = False
         self.search_filter = ""
         self.cursor_pos = 0
@@ -140,7 +134,7 @@ class Filter:
 
     def get_lines(self) -> List[Text]:
         lines = []
-        for index, (name, (enabled, method)) in enumerate(self.filters.items()):
+        for index, (name, (enabled, _method)) in enumerate(self.filters.items()):
             line = (
                 Text("[", style=Style(color="white"))
                 + Text("X" if enabled else " ", style=Style(color="blue"))
@@ -167,13 +161,16 @@ class Filter:
         cached_obj: CachedObject,
         live_update: bool,
     ):
+        text = str(key)
+        # Ignore escape sequences and control characters (e.g. Esc pressed quickly followed by
+        # another key arrives as one "\x1b<key>" sequence); only printable text goes in the query.
+        if key.is_sequence or not text or not text.isprintable():
+            return
         self.key_history.append(key)
         self.search_filter = (
-            self.search_filter[: self.cursor_pos]
-            + str(key)
-            + self.search_filter[self.cursor_pos :]
+            self.search_filter[: self.cursor_pos] + text + self.search_filter[self.cursor_pos :]
         )
-        self.cursor_pos += 1
+        self.cursor_pos += len(text)
 
         if live_update:
             cached_obj.set_filters(self.get_enabled_filters(), self.search_filter)
@@ -193,8 +190,7 @@ class Filter:
             return
 
         self.search_filter = (
-            self.search_filter[: self.cursor_pos - 1]
-            + self.search_filter[self.cursor_pos :]
+            self.search_filter[: self.cursor_pos - 1] + self.search_filter[self.cursor_pos :]
         )
         self.cursor_left()
 
@@ -219,9 +215,7 @@ class Filter:
     def end_search(self, cached_obj: CachedObject):
         self.receiving_input = False
         self.layout.visible = False
-        cached_obj.set_filters(
-            self.get_enabled_filters(), search_filter=self.search_filter
-        )
+        cached_obj.set_filters(self.get_enabled_filters(), search_filter=self.search_filter)
 
     def get_layout(self, width: int) -> Layout:
         if self.receiving_input:
@@ -237,7 +231,7 @@ class Filter:
         self.layout.update(
             Panel(
                 Text("\n").join(lines),
-                title="\[filter]",
+                title=r"\[filter]",
                 title_align="right",
                 subtitle=subtitle,
                 subtitle_align="right",
@@ -250,9 +244,7 @@ class Filter:
 
     def get_input_layout(self) -> Layout:
         if len(self.search_filter) == 0:
-            search_text = Text(
-                "█", style=Style(underline=True, blink=True, reverse=True)
-            )
+            search_text = Text("█", style=Style(underline=True, blink=True, reverse=True))
         elif self.cursor_pos == len(self.search_filter):
             search_text = Text(self.search_filter) + Text(
                 "█", style=Style(underline=True, blink=True, reverse=True)
@@ -275,7 +267,7 @@ class Filter:
         self.layout.update(
             Panel(
                 search_text,
-                title="\[search]",
+                title=r"\[search]",
                 title_align="right",
                 subtitle="[dim][u]esc[/u]:cancel",
                 subtitle_align="right",

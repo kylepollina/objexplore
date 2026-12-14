@@ -18,7 +18,7 @@ console = Console()
 @rich.repr.auto
 @dataclass
 class StackFrame:
-    """ Datastructure to store a frame in the object stack """
+    """Datastructure to store a frame in the object stack"""
 
     # flake8: noqa
     cached_obj: CachedObject
@@ -76,9 +76,7 @@ class Stack:
                 style = Style()
 
             label = (
-                Text(stack_frame.cached_obj.attr_name)
-                + Text(": ")
-                + stack_frame.cached_obj.typeof
+                Text(stack_frame.cached_obj.attr_name) + Text(": ") + stack_frame.cached_obj.typeof
             )
             label.overflow = "ellipsis"
             label.truncate(width - 4)
@@ -109,7 +107,7 @@ class Stack:
         self.layout.update(
             Panel(
                 stack_tree,
-                title="\[stack]",
+                title=r"\[stack]",
                 title_align="right",
                 subtitle=subtitle,
                 subtitle_align="right",

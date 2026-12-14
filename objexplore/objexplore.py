@@ -4,7 +4,9 @@ import pydoc
 import signal
 import subprocess
 import time
+from types import FrameType
 from typing import Any, Optional, Union
+from urllib.parse import urlencode
 
 import rich
 from blessed import Terminal
@@ -16,11 +18,12 @@ from rich.style import Style
 from rich.syntax import Syntax
 from rich.text import Text
 
+from ._version import __version__ as version
 from .cached_object import CachedObject
+from .config import box_type
 from .explorer import Explorer, ExplorerState
 from .help_layout import HelpState, random_error_quote
 from .overview import Overview, OverviewState, PreviewState
-from .config import box_type
 
 # TODO object highlighted on stack view should be shown on the overview
 # TODO support ctrl-a + (whatever emacs keybinding to go to end of line)
@@ -28,19 +31,19 @@ from .config import box_type
 # TODO builtin frame/stack explorer? from objexplore import stackexplore
 
 
-version = "1.6.2"
 console = Console()
 EDITOR = os.environ.get("EDITOR")
 
 
 class ObjExploreApp:
-    """ Main Application class """
+    """Main Application class"""
 
     error_style = Style(color="red")
     main_style = Style(color="blue")
-    term = Terminal()
 
-    def __init__(self, obj: Any, name: str):
+    def __init__(self, obj: Any, name: Optional[str]):
+        # Created here rather than at import time: creating a Terminal can query the terminal
+        self.term = Terminal()
         cached_obj = CachedObject(obj, attr_name=name)
         # Figure out all the attributes of the current obj's attributes
         cached_obj.cache()
@@ -56,7 +59,7 @@ class ObjExploreApp:
             pass
 
     def explore(self) -> Optional[Any]:
-        """ Open the interactive explorer. This is the main running loop """
+        """Open the interactive explorer. This is the main running loop"""
 
         key = None
         res = None
@@ -73,10 +76,7 @@ class ObjExploreApp:
 
                 except RuntimeError as err:
                     # Some kind of error thrown during resizing events. Ignore and continue
-                    if (
-                        err.args[0]
-                        == "reentrant call inside <_io.BufferedWriter name='<stdout>'>"
-                    ):
+                    if err.args[0] == "reentrant call inside <_io.BufferedWriter name='<stdout>'>":
                         pass
                     # Otherwise it is a new error. Raise
                     else:
@@ -92,7 +92,7 @@ class ObjExploreApp:
         return res
 
     def process_key_event(self, key: Keystroke) -> Any:
-        """ Process the incoming key """
+        """Process the incoming key"""
 
         if self.explorer.filter.receiving_input:
             if key.code == self.term.KEY_BACKSPACE:
@@ -179,19 +179,13 @@ class ObjExploreApp:
         ):
             self.explorer.stack.layout.visible = False
 
-        elif (
-            key == " " or key.code == self.term.KEY_ENTER
-        ) and self.explorer.stack.layout.visible:
+        elif (key == " " or key.code == self.term.KEY_ENTER) and self.explorer.stack.layout.visible:
             self.explorer.explore_selected_stack_object()
 
-        elif (
-            key == "j" or key.code == self.term.KEY_DOWN
-        ) and self.explorer.stack.layout.visible:
+        elif (key == "j" or key.code == self.term.KEY_DOWN) and self.explorer.stack.layout.visible:
             self.explorer.stack.move_down()
 
-        elif (
-            key == "k" or key.code == self.term.KEY_UP
-        ) and self.explorer.stack.layout.visible:
+        elif (key == "k" or key.code == self.term.KEY_UP) and self.explorer.stack.layout.visible:
             self.explorer.stack.move_up()
 
         elif key == "g" and self.explorer.stack.layout.visible:
@@ -201,9 +195,7 @@ class ObjExploreApp:
             self.explorer.stack.move_bottom()
 
         # disable these keys when the stack explorer is visible
-        elif (
-            key in ("l", "[", "]", "{", "}", "h") and self.explorer.stack.layout.visible
-        ):
+        elif key in ("l", "[", "]", "{", "}", "h") and self.explorer.stack.layout.visible:
             return
 
         # Filter ##############################################################
@@ -233,14 +225,10 @@ class ObjExploreApp:
         ) and self.explorer.filter.layout.visible:
             self.explorer.filter.layout.visible = False
 
-        elif (
-            key == "j" or key.code == self.term.KEY_DOWN
-        ) and self.explorer.filter.layout.visible:
+        elif (key == "j" or key.code == self.term.KEY_DOWN) and self.explorer.filter.layout.visible:
             self.explorer.filter.move_down()
 
-        elif (
-            key == "k" or key.code == self.term.KEY_UP
-        ) and self.explorer.filter.layout.visible:
+        elif (key == "k" or key.code == self.term.KEY_UP) and self.explorer.filter.layout.visible:
             self.explorer.filter.move_up()
 
         elif key == "g" and self.explorer.filter.layout.visible:
@@ -261,11 +249,11 @@ class ObjExploreApp:
             self.explorer.move_down()
 
         elif key.code == self.term.KEY_PGUP:
-            for i in range(self.term.height - 5):
+            for _i in range(self.term.height - 5):
                 self.explorer.move_up()
 
         elif key.code == self.term.KEY_PGDOWN:
-            for i in range(self.term.height - 5):
+            for _i in range(self.term.height - 5):
                 self.explorer.move_down()
 
         elif key in ("l") or key.code in (
@@ -276,9 +264,7 @@ class ObjExploreApp:
             self.explorer.explore_selected_object()
 
         # Go back to parent
-        elif (
-            key == "h" or key.code == self.term.KEY_LEFT
-        ) and self.explorer.stack.stack:
+        elif (key == "h" or key.code == self.term.KEY_LEFT) and self.explorer.stack.stack:
             self.explorer.explore_parent_obj()
 
         elif key == "g" or key.code in (
@@ -288,8 +274,8 @@ class ObjExploreApp:
             self.explorer.move_top()
 
         elif key == "G" or key.code in (
-                self.term.KEY_END,
-                self.term.KEY_SELECT,
+            self.term.KEY_END,
+            self.term.KEY_SELECT,
         ):
             self.explorer.move_bottom()
 
@@ -385,14 +371,12 @@ class ObjExploreApp:
 
         elif key == "I":
             with console.capture() as capture:
-                rich.inspect(
-                    self.explorer.selected_object.obj, console=console, all=True
-                )
+                rich.inspect(self.explorer.selected_object.obj, console=console, all=True)
             str_out = capture.get()
             pydoc.pager(str_out)
 
     def draw(self, *_):
-        """ Draw the application. the *_ argument is due to resize events and are unused """
+        """Draw the application. the *_ argument is due to resize events and are unused"""
         print(self.term.home, end="")
         layout = Layout()
         layout.split_row(
@@ -422,53 +406,66 @@ class ObjExploreApp:
         rich.print(object_explorer, end="")
 
     def error(self):
-        """ Color the outside red and pause for a split second """
+        """Color the outside red and pause for a split second"""
         self.main_style = self.error_style
         self.draw()
         time.sleep(0.25)
         self.main_style = self.main_style
 
 
-def explore(obj: Any) -> Any:
+def _guess_name(obj: Any, frame: Optional[FrameType]) -> Optional[str]:
+    """Find the name of the variable that `obj` was passed in as, e.g. "df" for `explore(df)`
+
+    Looks in the caller's local then global variables for one that holds this exact object.
+    Returns None when there isn't one, such as `explore(5)`.
     """
-    Run the explorer on the given object
+    if frame is None:
+        return None
+    for namespace in (frame.f_locals, frame.f_globals):
+        for var_name, value in list(namespace.items()):
+            # `_` is the REPL's "last result" variable, never the name the user typed
+            if value is obj and var_name.isidentifier() and not var_name.startswith("_"):
+                return var_name
+    return None
 
-    Get the name of the variable sent to this function
-    If someone calls this function like:
-    >>> df = pandas.DataFrame()
-    >>> explore(df)
-    Then we want to extract the string 'df' to the variable `name`
-    Depending on if explore is called from a script or from the REPL,
-    `name` may or may not refer to the correct object
-    If called from the REPL:
-    >>> x = 'hello'
-    >>> y = 'world'
-    >>> explore(x)
-    then name == 'x'
-    If called from a script:
-    python -c "x = 'hello'; y = 'world'; import objexplore; objexplore.explore(x)"
-    then name == 'y'
 
-    I dont know of any way to fix this
+def _issue_link(err: BaseException) -> str:
+    query = urlencode({"template": "bug_report.md", "title": f"{type(err).__name__}: {err}"[:200]})
+    return f"https://github.com/kylepollina/objexplore/issues/new?{query}"
+
+
+def explore(obj: Any, name: Optional[str] = None) -> Any:
+    """Open the interactive explorer on `obj`
+
+    Returns the selected object if you quit with `r`, otherwise None.
+
+    `name` is the label shown for the root object. By default it is the name of the
+    variable you passed in, e.g. "df" for `explore(df)`.
     """
+    if name is None:
+        frame = inspect.currentframe()
+        try:
+            name = _guess_name(obj, frame.f_back if frame else None)
+        finally:
+            # Frames hold references to every local variable; release them promptly
+            del frame
 
-    frame = inspect.currentframe()
-    name = frame.f_back.f_code.co_names[1]  # type: ignore
-    app = ObjExploreApp(obj, name=name)
+    app: Optional[ObjExploreApp] = None
     try:
+        app = ObjExploreApp(obj, name=name)
         return app.explore()
 
     except Exception as err:
-        print(app.term.move_down(app.term.height))
+        if app is not None:
+            print(app.term.move_down(app.term.height))
         console.print_exception(show_locals=True)
         print()
         rich.print(f"[red]{random_error_quote()}")
-        formatted_link = f"https://github.com/kylepollina/objexplore/issues/new?assignees=&labels=&template=bug_report.md&title={err}".replace(
-            " ", "+"
-        )
+        formatted_link = _issue_link(err)
         print("Please report the issue here:")
         rich.print(f"   [link={formatted_link}][u]{formatted_link}[/u][/link]")
         print()
         rich.print(
             "[yellow italic]Make sure to copy/paste the above traceback to the issue page to make this quicker to fix :)"
         )
+        return None

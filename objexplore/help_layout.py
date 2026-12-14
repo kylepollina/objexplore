@@ -4,6 +4,13 @@ from textwrap import dedent
 from rich.layout import Layout
 from rich.panel import Panel
 
+LOGO = r"""       _     _                 _
+  ___ | |__ (_) _____  ___ __ | | ___  _ __ ___
+ / _ \| '_ \| |/ _ \ \/ / '_ \| |/ _ \| '__/ _ \
+| (_) | |_) | |  __/>  <| |_) | | (_) | | |  __/
+ \___/|_.__// |\___/_/\_\ .__/|_|\___/|_|  \___|
+          |__/          |_|"""
+
 
 class HelpState:
     keybindings, about = 0, 1
@@ -39,7 +46,7 @@ class HelpLayout(Layout):
 
     @property
     def text(self):
-        """ Return the text to be displayed on the help page """
+        """Return the text to be displayed on the help page"""
         if self.state == HelpState.keybindings:
             return dedent(
                 """
@@ -77,12 +84,7 @@ class HelpLayout(Layout):
         elif self.state == HelpState.about:
             return (
                 f"""
-[white]       _     _                 _
-  ___ | |__ (_) _____  ___ __ | | ___  _ __ ___
- / _ \| '_ \| |/ _ \ \/ / '_ \| |/ _ \| '__/ _ \\
-| (_) | |_) | |  __/>  <| |_) | | (_) | | |  __/
- \___/|_.__// |\___/_/\_\ .__/|_|\___/|_|  \___|
-          |__/          |_|
+[white]{LOGO}
 Interactive Python Object Explorer
 
 Author:          [cyan]Kyle Pollina[/cyan]

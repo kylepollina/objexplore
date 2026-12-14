@@ -1,24 +1,30 @@
+.PHONY: all check format format-check pytest test test-pandas build publish
 
-export PYTHONPATH=$PYTHONPATH:$(pwd)
-
-all: check format
+all: check format-check pytest
 
 check:
-	mypy objexplore
-	flake8 objexplore/
-	flake8 tests/
+	uv run ruff check .
+	uv run mypy objexplore
+
 format-check:
-	black --check .
+	uv run ruff format --check .
+
 format:
-	black .
-publish:
-	python3 setup.py sdist bdist_wheel
-	twine upload --skip-existing dist/*
+	uv run ruff format .
+	uv run ruff check --fix .
+
 pytest:
-	PYTHONPATH=PYTHONPATH:$(pwd) pytest tests/
+	uv run pytest
+
+# Open the explorer on a real package to try it out by hand
 test:
-	python3 -c "import objexplore; import rich; objexplore.explore(rich)"
+	uv run python -c "import objexplore; import rich; objexplore.explore(rich)"
+
 test-pandas:
-	python3 -c "import objexplore; import pandas; objexplore.explore(pandas.DataFrame())"
-test-iter:
-	python3 tests/test_iterables.py
+	uv run python -c "import objexplore; import pandas; objexplore.explore(pandas.DataFrame())"
+
+build:
+	uv build
+
+publish: build
+	uv publish

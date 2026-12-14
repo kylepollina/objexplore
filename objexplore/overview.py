@@ -9,8 +9,8 @@ from rich.syntax import Syntax
 from rich.text import Text
 
 from .cached_object import CachedObject
-from .help_layout import HelpLayout
 from .config import box_type
+from .help_layout import HelpLayout
 
 
 class OverviewState:
@@ -59,9 +59,7 @@ class Overview:
                 Layout(self.get_value_panel(cached_obj)),
                 self.get_info_layout(cached_obj),
                 Layout(
-                    self.get_docstring_panel(
-                        cached_obj=cached_obj, term_height=self.term.height
-                    ),
+                    self.get_docstring_panel(cached_obj=cached_obj, term_height=self.term.height),
                 ),
             )
             return layout
@@ -69,16 +67,18 @@ class Overview:
             raise ValueError("Unexpected overview state")
 
     def get_value_panel(self, cached_obj: CachedObject):
-        renderable: Union[str, Pretty, Syntax]
+        renderable: Union[str, Pretty, Syntax, Text]
         if not callable(cached_obj.obj):
             title = "[i]preview[/i] | [i][cyan]repr[/cyan]()[/i]"
             subtitle = "[dim][u]p[/u]:toggle [u]f[/u]:fullscreen [u]{}[/u]:switch pane"
             renderable = cached_obj.pretty
 
-            if self.state == OverviewState.all:
-                renderable.max_length = max((self.term.height - 6) // 2 - 7, 1)
-            else:
-                renderable.max_length = max(self.term.height - 9, 1)
+            # The preview falls back to plain Text when the object can't be pretty-printed
+            if isinstance(renderable, Pretty):
+                if self.state == OverviewState.all:
+                    renderable.max_length = max((self.term.height - 6) // 2 - 7, 1)
+                else:
+                    renderable.max_length = max(self.term.height - 9, 1)
 
         else:
             if self.preview_state == PreviewState.repr:
@@ -87,9 +87,7 @@ class Overview:
 
             if self.preview_state == PreviewState.source:
                 renderable = cached_obj.get_source(self.term.height)
-                title = (
-                    "[i]preview[/i] | [dim][cyan]repr[/cyan]()[/dim] [underline]source"
-                )
+                title = "[i]preview[/i] | [dim][cyan]repr[/cyan]()[/dim] [underline]source"
 
             subtitle = "[dim][u]p[/u]:toggle [u]f[/u]:fullscreen [u]{}[/u]:switch pane"
 
@@ -140,7 +138,7 @@ class Overview:
         cached_obj: CachedObject,
         term_height: int,
     ) -> Panel:
-        """ Build the docstring panel """
+        """Build the docstring panel"""
         title = "[i]docstring"
         if self.state == OverviewState.docstring:
             subtitle = "[dim][u]d[/u]:toggle [u]f[/u]:fullscreen"
