@@ -338,7 +338,7 @@ class CachedObject:
                 cached_obj = CachedObject(val, parent_path=self.dotpath, index=key)
                 self._dict_items.append((key, FilteredDictKey(text=line, cached_object=cached_obj)))
 
-        if isinstance(self.obj, (list, tuple, set)):
+        if isinstance(self.obj, (list, tuple, set, frozenset)):
             try:
                 items = list(enumerate(self.obj))
             except Exception:

@@ -1,4 +1,4 @@
-.PHONY: all check format format-check pytest test test-pandas build publish
+.PHONY: all check format format-check pytest play test test-pandas build publish
 
 all: check format-check pytest
 
@@ -15,6 +15,10 @@ format:
 
 pytest:
 	uv run pytest
+
+# A REPL with lots of interesting objects loaded. `make play obj=hostile` opens one directly
+play:
+	uv run python examples/playground.py $(obj)
 
 # Open the explorer on a real package to try it out by hand
 test:

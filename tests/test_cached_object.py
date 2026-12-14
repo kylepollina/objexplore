@@ -191,3 +191,11 @@ def test_normal_objects_get_a_pretty_preview():
     from rich.pretty import Pretty
 
     assert isinstance(CachedObject([1, {"a": 2}], attr_name="x").pretty, Pretty)
+
+
+def test_frozensets_show_their_items():
+    from objexplore.explorer import ExplorerState, get_state
+
+    cached = explore_children(frozenset({"a", "b"}))
+    assert cached.num_filtered_list_items == 2
+    assert get_state(cached) == ExplorerState.set

@@ -34,7 +34,7 @@ def get_state(cached_obj: CachedObject):
         return ExplorerState.list
     elif isinstance(cached_obj.obj, tuple):
         return ExplorerState.tuple
-    elif isinstance(cached_obj.obj, set):
+    elif isinstance(cached_obj.obj, (set, frozenset)):
         return ExplorerState.set
     else:
         return ExplorerState.public
