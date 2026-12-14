@@ -1,7 +1,9 @@
+import functools
 import importlib
 import inspect
 import pkgutil
 import reprlib
+import types
 from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -86,6 +88,59 @@ def index_text(index: Any) -> Text:
     return console.render_str(safe_repr(index), markup=False)
 
 
+# Reading an attribute through these never runs the explored object's own code
+_SAFE_DESCRIPTOR_TYPES = (
+    types.FunctionType,  # methods: getattr only binds them
+    types.BuiltinFunctionType,
+    types.MethodDescriptorType,
+    types.WrapperDescriptorType,
+    types.MethodWrapperType,
+    types.ClassMethodDescriptorType,
+    types.MemberDescriptorType,  # __slots__
+    types.GetSetDescriptorType,  # C-level attributes like function.__name__
+    classmethod,
+    staticmethod,
+)
+
+_MISSING = object()
+
+
+def deferral_reason(obj: Any, attr: str) -> Optional[str]:
+    """Why reading `obj.<attr>` would run code, or None if it is a plain lookup.
+
+    Returns "property" for properties, "descriptor" for other descriptors (ORM columns
+    and relationships, for example), and "dynamic" for names only __getattr__ can answer.
+    Uses inspect.getattr_static, which looks the attribute up without running it.
+    """
+    if isinstance(obj, type):
+        # On a class, properties and most descriptors just return themselves
+        return None
+    try:
+        class_attr = inspect.getattr_static(type(obj), attr, _MISSING)
+        if class_attr is _MISSING:
+            # Not defined on the class: either a plain instance attribute or dynamic
+            inspect.getattr_static(obj, attr)
+            return None
+    except AttributeError:
+        return "dynamic"
+    except Exception:
+        return "dynamic"
+
+    if isinstance(class_attr, (property, functools.cached_property)):
+        try:
+            instance_dict = object.__getattribute__(obj, "__dict__")
+        except Exception:
+            instance_dict = {}
+        if isinstance(class_attr, functools.cached_property) and attr in instance_dict:
+            return None  # already computed and stored on the instance
+        return "property"
+    if isinstance(class_attr, _SAFE_DESCRIPTOR_TYPES):
+        return None
+    if hasattr(type(class_attr), "__get__"):
+        return "descriptor"
+    return None
+
+
 class CachedObject:
     """Internal representation of every object that is being inspected/explored by objexplore
 
@@ -101,8 +156,15 @@ class CachedObject:
         attr_name: Optional[str] = None,
         index: Any = None,
         hidden: bool = False,
+        getter: Optional[Callable[[], Any]] = None,
+        deferred_reason: Optional[str] = None,
     ):
-        self.obj = obj
+        # When `getter` is given, the value is only read the first time .obj is used, so
+        # listing an object's attributes doesn't run its properties. See deferral_reason().
+        self._obj = _MISSING if getter is not None else obj
+        self._getter = getter
+        self.deferred_reason = deferred_reason
+        self.error: Optional[Exception] = None
         self.parent_path = parent_path
         self._attr_name = attr_name
         self.index = index
@@ -127,6 +189,29 @@ class CachedObject:
         self.filters: List[Filter] = []
         self.search_filter: str = ""
         self._is_cached = False
+
+    # The object ###############################################################
+
+    @property
+    def obj(self) -> Any:
+        if self._obj is _MISSING:
+            self.evaluate()
+        return self._obj
+
+    @property
+    def is_pending(self) -> bool:
+        """True while this is a deferred attribute that hasn't been read yet"""
+        return self._obj is _MISSING
+
+    def evaluate(self) -> None:
+        """Read a deferred attribute. If that raises, the exception becomes the value."""
+        if self._obj is not _MISSING or self._getter is None:
+            return
+        try:
+            self._obj = self._getter()
+        except Exception as err:
+            self._obj = err
+            self.error = err
 
     # Identity ################################################################
 
@@ -249,9 +334,22 @@ class CachedObject:
         except Exception:
             return ""
 
-    @cached_property
+    @property
     def text(self) -> Text:
         """The line shown for this object in the explorer's attribute list"""
+        if self.is_pending:
+            # Don't run the attribute's code just to draw its row
+            return Text(self.attr_name, style=Style(color="yellow"), overflow="ellipsis") + Text(
+                f" ({self.deferred_reason})", style=Style(dim=True, italic=True)
+            )
+        if self.error is not None:
+            return Text(self.attr_name, style=Style(color="red"), overflow="ellipsis") + Text(
+                f" (raised {type(self.error).__name__})", style=Style(dim=True, italic=True)
+            )
+        return self._evaluated_text
+
+    @cached_property
+    def _evaluated_text(self) -> Text:
         text = Text(self.attr_name, style=Style(), overflow="ellipsis")
         white = Style(color="white")
 
@@ -307,14 +405,10 @@ class CachedObject:
         self._is_cached = True
 
         for attr in self.plain_public_attributes:
-            self.public_attributes[attr] = CachedObject(
-                safegetattr(self.obj, attr), parent_path=self.dotpath, attr_name=attr
-            )
+            self.public_attributes[attr] = self._child_attribute(attr)
 
         for attr in self.plain_private_attributes:
-            self.private_attributes[attr] = CachedObject(
-                safegetattr(self.obj, attr), parent_path=self.dotpath, attr_name=attr
-            )
+            self.private_attributes[attr] = self._child_attribute(attr)
 
         # Packages can have submodules that are not referenced from a call to `dir()` until
         # they are imported. Import them so they can be explored too.
@@ -357,6 +451,21 @@ class CachedObject:
                 )
 
         self.filter()
+
+    def _child_attribute(self, attr: str) -> "CachedObject":
+        reason = deferral_reason(self.obj, attr)
+        if reason is None:
+            return CachedObject(
+                safegetattr(self.obj, attr), parent_path=self.dotpath, attr_name=attr
+            )
+        obj = self.obj
+        return CachedObject(
+            None,
+            parent_path=self.dotpath,
+            attr_name=attr,
+            getter=lambda: getattr(obj, attr),
+            deferred_reason=reason,
+        )
 
     def _cache_submodules(self) -> None:
         path = safegetattr(self.obj, "__path__")
@@ -401,6 +510,9 @@ class CachedObject:
         """With no type filters everything passes; otherwise any one filter must match"""
         if not self.filters:
             return True
+        if cached_obj.is_pending:
+            # Type filters would have to run the attribute's code to know its type
+            return False
         for _filter in self.filters:
             try:
                 if _filter(cached_obj):

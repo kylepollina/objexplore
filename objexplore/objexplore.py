@@ -392,6 +392,9 @@ class ObjExploreApp:
     def draw(self, *_):
         """Draw the application. the *_ argument is due to resize events and are unused"""
         print(self.term.home, end="")
+        # Deferred attributes (properties etc.) are only read once highlighted. Read the
+        # highlighted one before drawing so its row and the preview agree.
+        self.explorer.selected_object.evaluate()
         layout = Layout()
         layout.split_row(
             self.explorer.get_layout(),

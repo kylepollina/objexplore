@@ -122,6 +122,57 @@ class Hostile:
         raise AttributeError(f"no {name} here")
 
 
+class Column:
+    """A descriptor like an ORM column: reading it would "query the database" """
+
+    def __init__(self, name: str):
+        self.name = name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        instance.query_log.append(f"SELECT {self.name} FROM users")
+        return f"<{self.name} from the database>"
+
+
+class UserRecord:
+    """Looks like an ORM model. Its properties and columns record when they run in
+    query_log, so you can check the explorer only runs the ones you highlight."""
+
+    username = Column("username")
+    email = Column("email")
+
+    def __init__(self):
+        self.query_log: _t.List[str] = []
+
+    @property
+    def friends(self):
+        self.query_log.append("SELECT * FROM friends")
+        return ["ada", "grace"]
+
+    @property
+    def slow_report(self):
+        """Takes two seconds: you'll see the pause only when you highlight it"""
+        import time
+
+        time.sleep(2)
+        self.query_log.append("slow_report ran")
+        return "done"
+
+    @property
+    def broken_relationship(self):
+        raise ConnectionError("database is down")
+
+    def __getattr__(self, name):
+        if name == "lazy_field":
+            self.query_log.append("lazy_field loaded")
+            return "loaded on demand"
+        raise AttributeError(name)
+
+    def __dir__(self):
+        return [*super().__dir__(), "lazy_field"]
+
+
 class LyingDir:
     """__dir__ lists names that don't exist, and one that isn't even a string"""
 
@@ -225,6 +276,7 @@ bound_method = ada.greet
 
 # Things that should not crash the explorer ####################################
 
+user_record = UserRecord()
 hostile = Hostile()
 lying_dir = LyingDir()
 mock = _MagicMock(name="api_client")

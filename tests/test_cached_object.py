@@ -73,9 +73,11 @@ def test_hostile_object_does_not_crash():
     render_everything(cached)
     assert cached.repr.plain.startswith("<Hostile")
     assert cached.length is None
-    # The broken property is still listed, with a None value
-    assert cached.public_attributes["boom"].obj is None
-    render_everything(cached.public_attributes["boom"])
+    # The broken property is still listed; reading it gives the exception it raised
+    boom = cached.public_attributes["boom"]
+    assert isinstance(boom.obj, ValueError)
+    assert boom.error is boom.obj
+    render_everything(boom)
 
 
 def test_dir_that_lies_and_returns_non_strings():
