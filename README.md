@@ -18,12 +18,6 @@ https://user-images.githubusercontent.com/13981456/134781043-a2d2b375-12b6-4400-
 pip install objexplore
 ```
 
-or
-
-```
-pip install git+https://github.com/kylepollina/objexplore
-```
-
 ## Usage
 
 ```python
