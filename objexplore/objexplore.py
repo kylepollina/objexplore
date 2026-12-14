@@ -5,7 +5,7 @@ import signal
 import subprocess
 import time
 from types import FrameType
-from typing import Any, Optional, Union
+from typing import Any, Callable, List, Optional, Union
 from urllib.parse import urlencode
 
 import rich
@@ -23,6 +23,22 @@ from .cached_object import CachedObject
 from .config import box_type
 from .explorer import Explorer, ExplorerState
 from .help_layout import HelpState, random_error_quote
+from .keys import (
+    BACKSPACE,
+    DOWN,
+    END,
+    ENTER,
+    ESCAPE,
+    HOME,
+    LEFT,
+    PAGE_DOWN,
+    PAGE_UP,
+    RIGHT,
+    UP,
+    bind,
+    dispatch,
+    key_matches,
+)
 from .overview import Overview, OverviewState, PreviewState
 
 # TODO object highlighted on stack view should be shown on the overview
@@ -32,18 +48,26 @@ from .overview import Overview, OverviewState, PreviewState
 
 
 console = Console()
-EDITOR = os.environ.get("EDITOR")
+
+
+class _Quit(Exception):
+    """Raised by a key handler to leave the main loop"""
+
+    def __init__(self, return_selected: bool):
+        super().__init__()
+        self.return_selected = return_selected
 
 
 class ObjExploreApp:
     """Main Application class"""
 
     error_style = Style(color="red")
-    main_style = Style(color="blue")
+    default_style = Style(color="blue")
 
     def __init__(self, obj: Any, name: Optional[str]):
         # Created here rather than at import time: creating a Terminal can query the terminal
         self.term = Terminal()
+        self.main_style = self.default_style
         cached_obj = CachedObject(obj, attr_name=name)
         # Figure out all the attributes of the current obj's attributes
         cached_obj.cache()
@@ -51,329 +75,319 @@ class ObjExploreApp:
         self.explorer = Explorer(term=self.term, cached_obj=cached_obj)
         self.overview = Overview(term=self.term, version=version)
 
-        # Run self.draw() whenever the win change signal is caught
-        try:
-            signal.signal(signal.SIGWINCH, self.draw)
-        # Windows does not have SIGWINCH signal
-        except AttributeError:
-            pass
+        # Key handlers, in priority order. Each returns True if it handled the key.
+        self.key_handlers: List[Callable[[Keystroke], bool]] = [
+            self.handle_search_input,
+            self.handle_quit,
+            self.handle_help,
+            self.handle_stack,
+            self.handle_filter,
+            self.handle_explorer,
+            self.handle_overview,
+        ]
 
     def explore(self) -> Optional[Any]:
         """Open the interactive explorer. This is the main running loop"""
 
-        key = None
-        res = None
+        result = None
+
+        # Redraw whenever the terminal is resized. Windows has no SIGWINCH.
+        previous_sigwinch = None
+        if hasattr(signal, "SIGWINCH"):
+            previous_sigwinch = signal.signal(signal.SIGWINCH, self.draw)
 
         # Clear the screen
         print(self.term.clear, end="")
 
-        with self.term.cbreak(), self.term.hidden_cursor():
-            while True:
-                try:
-                    self.draw()
-                    key = self.term.inkey()
-                    self.process_key_event(key)
+        try:
+            with self.term.cbreak(), self.term.hidden_cursor():
+                while True:
+                    try:
+                        self.draw()
+                        self.process_key_event(self.term.inkey())
 
-                except RuntimeError as err:
-                    # Some kind of error thrown during resizing events. Ignore and continue
-                    if err.args[0] == "reentrant call inside <_io.BufferedWriter name='<stdout>'>":
-                        pass
-                    # Otherwise it is a new error. Raise
-                    else:
-                        raise err
-                except StopIteration:
-                    if key == "r":
-                        res = self.explorer.selected_object.obj
-                    break
+                    except RuntimeError as err:
+                        # A resize can redraw while we are already printing. Ignore and continue
+                        if "reentrant call" not in str(err):
+                            raise
+                    except _Quit as quit:
+                        if quit.return_selected:
+                            result = self.explorer.selected_object.obj
+                        break
+        finally:
+            if hasattr(signal, "SIGWINCH"):
+                signal.signal(signal.SIGWINCH, previous_sigwinch or signal.SIG_DFL)
+            # Unhide the cursor
+            print("\x1b[?25h", end="")
 
-        # Unhide the cursor
-        print("\x1b[?25h", end="")
+        return result
 
-        return res
-
-    def process_key_event(self, key: Keystroke) -> Any:
-        """Process the incoming key"""
-
-        if self.explorer.filter.receiving_input:
-            if key.code == self.term.KEY_BACKSPACE:
-                self.explorer.filter.backspace(
-                    cached_obj=self.explorer.cached_obj,
-                    live_update=self.explorer.live_update,
-                )
-            elif key.code == self.term.KEY_ESCAPE:
-                self.explorer.filter.cancel_search(self.explorer.cached_obj)
-            elif key.code == self.term.KEY_ENTER:
-                self.explorer.filter.end_search(cached_obj=self.explorer.cached_obj)
-            elif key.code == self.term.KEY_LEFT:
-                self.explorer.filter.cursor_left()
-            elif key.code == self.term.KEY_RIGHT:
-                self.explorer.filter.cursor_right()
-            elif key.code in (self.term.KEY_UP, self.term.KEY_DOWN):
+    def process_key_event(self, key: Keystroke) -> None:
+        """Send the key to each handler in turn until one handles it"""
+        for handler in self.key_handlers:
+            if handler(key):
                 return
+
+    # Search box ##############################################################
+
+    def handle_search_input(self, key: Keystroke) -> bool:
+        """While typing in the search box, every key goes to it"""
+        search = self.explorer.filter
+        if not search.receiving_input:
+            return False
+        cached_obj = self.explorer.cached_obj
+        live_update = self.explorer.live_update
+
+        handled = dispatch(
+            key,
+            [
+                bind(BACKSPACE, action=lambda: search.backspace(cached_obj, live_update)),
+                bind(ESCAPE, action=lambda: search.cancel_search(cached_obj)),
+                bind(ENTER, action=lambda: search.end_search(cached_obj)),
+                bind(LEFT, action=search.cursor_left),
+                bind(RIGHT, action=search.cursor_right),
+                bind(UP, DOWN, action=lambda: None),
+            ],
+        )
+        if not handled:
+            search.add_search_char(key=key, cached_obj=cached_obj, live_update=live_update)
+        return True
+
+    # Quit ####################################################################
+
+    def handle_quit(self, key: Keystroke) -> bool:
+        if key_matches(key, ("q", "Q")):
+            raise _Quit(return_selected=False)
+        if key_matches(key, ("r",)):
+            raise _Quit(return_selected=True)
+        return False
+
+    # Help page ###############################################################
+
+    def handle_help(self, key: Keystroke) -> bool:
+        help_layout = self.overview.help_layout
+
+        if not help_layout.visible:
+            if key_matches(key, ("?",)):
+                help_layout.visible = True
+                return True
+            return False
+
+        def close():
+            help_layout.visible = False
+
+        def switch_pane():
+            if help_layout.state == HelpState.keybindings:
+                help_layout.state = HelpState.about
             else:
-                self.explorer.filter.add_search_char(
-                    key=key,
-                    cached_obj=self.explorer.cached_obj,
-                    live_update=self.explorer.live_update,
-                )
-            return
+                help_layout.state = HelpState.keybindings
 
-        if key in ("q", "Q", "r"):
-            raise StopIteration
+        if dispatch(
+            key,
+            [
+                bind("?", ESCAPE, BACKSPACE, action=close),
+                bind("f", action=lambda: self.page(help_layout.text)),
+                bind("{", "}", "[", "]", action=switch_pane),
+            ],
+        ):
+            return True
 
-        # Help page ###########################################################
+        # These keys close the help page and then do their usual action
+        if key_matches(key, ("j", "k", "o", "n", UP, DOWN)):
+            close()
+            return False
 
-        if self.overview.help_layout.visible:
-            # Close help page
-            if key == "?" or key.code in (
-                self.term.KEY_ESCAPE,
-                self.term.KEY_BACKSPACE,
-            ):
-                self.overview.help_layout.visible = False
+        # Swallow everything else while the help page is open
+        return True
+
+    # Stack view ##############################################################
+
+    def handle_stack(self, key: Keystroke) -> bool:
+        explorer = self.explorer
+        stack = explorer.stack
+
+        def show():
+            explorer.filter.layout.visible = False
+            stack.set_visible()
+
+        def hide():
+            stack.layout.visible = False
+
+        if not stack.layout.visible:
+            return dispatch(key, [bind("o", "s", action=show)])
+
+        return dispatch(
+            key,
+            [
+                bind("o", "s", ESCAPE, BACKSPACE, action=hide),
+                bind(" ", ENTER, action=explorer.explore_selected_stack_object),
+                bind("j", DOWN, action=stack.move_down),
+                bind("k", UP, action=stack.move_up),
+                bind("g", HOME, action=stack.move_top),
+                bind("G", END, action=stack.move_bottom),
+                # Explorer movement keys do nothing while the stack is open
+                bind("l", "h", "[", "]", "{", "}", RIGHT, LEFT, action=lambda: None),
+            ],
+        )
+
+    # Filters and search ######################################################
+
+    def handle_filter(self, key: Keystroke) -> bool:
+        explorer = self.explorer
+        filter_ = explorer.filter
+
+        def toggle_filter_view():
+            explorer.stack.layout.visible = False
+            filter_.layout.visible = not filter_.layout.visible
+
+        def start_search():
+            explorer.stack.layout.visible = False
+            filter_.receiving_input = True
+            filter_.layout.visible = True
+
+        def toggle_selected_filter():
+            filter_.toggle(explorer.cached_obj)
+            explorer.reset_index()
+
+        def hide():
+            filter_.layout.visible = False
+
+        bindings = [
+            bind("n", action=toggle_filter_view),
+            bind("/", action=start_search),
+            bind("c", action=lambda: filter_.clear_filters(explorer.cached_obj)),
+        ]
+        if filter_.layout.visible:
+            bindings += [
+                bind(" ", ENTER, action=toggle_selected_filter),
+                bind(ESCAPE, BACKSPACE, action=hide),
+                bind("j", DOWN, action=filter_.move_down),
+                bind("k", UP, action=filter_.move_up),
+                bind("g", HOME, action=filter_.move_top),
+                bind("G", END, action=filter_.move_bottom),
+            ]
+        return dispatch(key, bindings)
+
+    # Explorer (left pane) ####################################################
+
+    def handle_explorer(self, key: Keystroke) -> bool:
+        explorer = self.explorer
+
+        def page_up():
+            for _ in range(self.term.height - 5):
+                explorer.move_up()
+
+        def page_down():
+            for _ in range(self.term.height - 5):
+                explorer.move_down()
+
+        def go_to_parent():
+            if explorer.stack.stack:
+                explorer.explore_parent_obj()
+
+        def switch_public_private():
+            if explorer.state == ExplorerState.public:
+                explorer.state = ExplorerState.private
+            elif explorer.state == ExplorerState.private:
+                explorer.state = ExplorerState.public
+
+        def reset_width():
+            explorer.extra_width = 0
+
+        return dispatch(
+            key,
+            [
+                bind("k", UP, action=explorer.move_up),
+                bind("j", DOWN, action=explorer.move_down),
+                bind(PAGE_UP, action=page_up),
+                bind(PAGE_DOWN, action=page_down),
+                bind("l", ENTER, RIGHT, action=explorer.explore_selected_object),
+                bind("h", LEFT, action=go_to_parent),
+                bind("g", HOME, action=explorer.move_top),
+                bind("G", END, action=explorer.move_bottom),
+                bind("[", "]", action=switch_public_private),
+                bind("+", action=explorer.increase_width),
+                bind("_", "-", action=explorer.decrease_width),
+                bind("=", action=reset_width),
+            ],
+        )
+
+    # Overview (right pane) ###################################################
+
+    def handle_overview(self, key: Keystroke) -> bool:
+        overview = self.overview
+        selected = self.explorer.selected_object
+
+        def switch_preview():
+            # Only callables have source code to switch to
+            if not callable(selected.obj):
                 return
-
-            # Fullscreen
-            elif key == "f":
-                with console.capture() as capture:
-                    console.print(self.overview.help_layout.text)
-                str_out = capture.get()
-                pydoc.pager(str_out)
-                return
-
-            # Switch panes
-            elif key in ("{", "}", "[", "]"):
-                if self.overview.help_layout.state == HelpState.keybindings:
-                    self.overview.help_layout.state = HelpState.about
-                elif self.overview.help_layout.state == HelpState.about:
-                    self.overview.help_layout.state = HelpState.keybindings
-                return
-
-            elif key in ("j", "k", "o", "n") or key.code in (
-                self.term.KEY_UP,
-                self.term.KEY_DOWN,
-            ):
-                # Continue on and process these keys as normal
-                self.overview.help_layout.visible = False
-                # Do not return so we can run the key action after the help window has closed
+            if overview.preview_state == PreviewState.repr:
+                overview.preview_state = PreviewState.source
             else:
-                return
+                overview.preview_state = PreviewState.repr
 
-        if key == "?" and self.overview.help_layout.visible is False:
-            self.overview.help_layout.visible = True
-            return
-
-        # Stack ###############################################################
-
-        if key == "o" or key == "s":
-            if self.explorer.stack.layout.visible:
-                self.explorer.stack.layout.visible = False
-            elif self.explorer.filter.layout.visible:
-                self.explorer.filter.layout.visible = False
-                self.explorer.stack.set_visible()
-            else:
-                self.explorer.stack.set_visible()
-
-        elif (
-            key.code in (self.term.KEY_BACKSPACE, self.term.KEY_ESCAPE)
-            and self.explorer.stack.layout.visible
-        ):
-            self.explorer.stack.layout.visible = False
-
-        elif (key == " " or key.code == self.term.KEY_ENTER) and self.explorer.stack.layout.visible:
-            self.explorer.explore_selected_stack_object()
-
-        elif (key == "j" or key.code == self.term.KEY_DOWN) and self.explorer.stack.layout.visible:
-            self.explorer.stack.move_down()
-
-        elif (key == "k" or key.code == self.term.KEY_UP) and self.explorer.stack.layout.visible:
-            self.explorer.stack.move_up()
-
-        elif key == "g" and self.explorer.stack.layout.visible:
-            self.explorer.stack.move_top()
-
-        elif key == "G" and self.explorer.stack.layout.visible:
-            self.explorer.stack.move_bottom()
-
-        # disable these keys when the stack explorer is visible
-        elif key in ("l", "[", "]", "{", "}", "h") and self.explorer.stack.layout.visible:
-            return
-
-        # Filter ##############################################################
-
-        elif key == "n":
-            if self.explorer.filter.layout.visible:
-                self.explorer.filter.layout.visible = False
-            elif self.explorer.stack.layout.visible:
-                self.explorer.stack.layout.visible = False
-                self.explorer.filter.layout.visible = True
-            else:
-                self.explorer.filter.layout.visible = True
-
-        elif key == "/" and not self.explorer.filter.receiving_input:
-            self.explorer.stack.layout.visible = False
-            self.explorer.filter.receiving_input = True
-            self.explorer.filter.layout.visible = True
-
-        elif (
-            key == " " or key.code == self.term.KEY_ENTER
-        ) and self.explorer.filter.layout.visible:
-            self.explorer.filter.toggle(self.explorer.cached_obj)
-            self.explorer.reset_index()
-
-        elif (
-            key.code in (self.term.KEY_ESCAPE, self.term.KEY_BACKSPACE)
-        ) and self.explorer.filter.layout.visible:
-            self.explorer.filter.layout.visible = False
-
-        elif (key == "j" or key.code == self.term.KEY_DOWN) and self.explorer.filter.layout.visible:
-            self.explorer.filter.move_down()
-
-        elif (key == "k" or key.code == self.term.KEY_UP) and self.explorer.filter.layout.visible:
-            self.explorer.filter.move_up()
-
-        elif key == "g" and self.explorer.filter.layout.visible:
-            self.explorer.filter.move_top()
-
-        elif key == "G" and self.explorer.filter.layout.visible:
-            self.explorer.filter.move_bottom()
-
-        elif key == "c":
-            self.explorer.filter.clear_filters(self.explorer.cached_obj)
-
-        # Explorer ############################################################
-
-        elif key == "k" or key.code == self.term.KEY_UP:
-            self.explorer.move_up()
-
-        elif key == "j" or key.code == self.term.KEY_DOWN:
-            self.explorer.move_down()
-
-        elif key.code == self.term.KEY_PGUP:
-            for _i in range(self.term.height - 5):
-                self.explorer.move_up()
-
-        elif key.code == self.term.KEY_PGDOWN:
-            for _i in range(self.term.height - 5):
-                self.explorer.move_down()
-
-        elif key in ("l") or key.code in (
-            self.term.KEY_ENTER,
-            self.term.KEY_RIGHT,
-            self.term.KEY,
-        ):
-            self.explorer.explore_selected_object()
-
-        # Go back to parent
-        elif (key == "h" or key.code == self.term.KEY_LEFT) and self.explorer.stack.stack:
-            self.explorer.explore_parent_obj()
-
-        elif key == "g" or key.code in (
-            self.term.KEY_HOME,
-            self.term.KEY_FIND,
-        ):
-            self.explorer.move_top()
-
-        elif key == "G" or key.code in (
-            self.term.KEY_END,
-            self.term.KEY_SELECT,
-        ):
-            self.explorer.move_bottom()
-
-        # Switch between public and private attributes
-        elif key in ("[", "]"):
-            if self.explorer.state == ExplorerState.public:
-                self.explorer.state = ExplorerState.private
-
-            elif self.explorer.state == ExplorerState.private:
-                self.explorer.state = ExplorerState.public
-
-        elif key == "+":
-            self.explorer.increase_width()
-
-        elif key in ("_", "-"):
-            self.explorer.decrease_width()
-
-        elif key == "=":
-            self.explorer.extra_width = 0
-
-        # Overview ############################################################
-
-        elif key in ("{", "}"):
-            if not callable(self.explorer.selected_object.obj):
-                return
-
-            if self.overview.preview_state == PreviewState.repr:
-                self.overview.preview_state = PreviewState.source
-            elif self.overview.preview_state == PreviewState.source:
-                self.overview.preview_state = PreviewState.repr
-
-        # Toggle docstring view
-        elif key == "d":
-            self.overview.state = (
+        def toggle_docstring():
+            overview.state = (
                 OverviewState.docstring
-                if self.overview.state != OverviewState.docstring
+                if overview.state != OverviewState.docstring
                 else OverviewState.all
             )
 
-        # Toggle value view
-        elif key == "p":
-            self.overview.state = (
-                OverviewState.value
-                if self.overview.state != OverviewState.value
-                else OverviewState.all
+        def toggle_value():
+            overview.state = (
+                OverviewState.value if overview.state != OverviewState.value else OverviewState.all
             )
 
-        # Fullscreen
-        elif key == "f":
-            printable: Union[str, Syntax, Text]
-
-            if self.overview.state == OverviewState.docstring:
-                printable = self.explorer.selected_object.docstring
-
-            elif self.overview.preview_state == PreviewState.repr:
-                printable = self.explorer.selected_object.obj
-
-            elif (
-                self.overview.preview_state == PreviewState.source
-                and self.explorer.selected_object._source
-            ):
-                printable = self.explorer.selected_object.get_source(fullscreen=True)
-
+        def fullscreen():
+            printable: Union[str, Syntax, Text, Any]
+            if overview.state == OverviewState.docstring:
+                printable = selected.docstring
+            elif overview.preview_state == PreviewState.source and selected._source:
+                printable = selected.get_source(fullscreen=True)
             else:
-                printable = self.explorer.selected_object.obj
+                printable = selected.obj
+            self.page(printable)
 
-            with console.capture() as capture:
-                console.print(printable)
-            str_out = capture.get()
-            pydoc.pager(str_out)
-
-        elif key == "O":
+        def open_in_editor():
+            editor = os.environ.get("EDITOR")
+            if not editor:
+                self.error()
+                return
             try:
-                path = inspect.getabsfile(self.explorer.selected_object.obj)
-                subprocess.call([EDITOR, path])  # type: ignore
+                path = inspect.getabsfile(selected.obj)
+                subprocess.call([editor, path])
                 # Re-hide the cursor
                 print("\x1b[?25l", end="")
             except Exception:
                 self.error()
 
-        elif key == "H":
-            help(self.explorer.selected_object.obj)
-
-        elif key == "i":
+        def rich_inspect(**options):
             with console.capture() as capture:
-                rich.inspect(
-                    self.explorer.selected_object.obj,
-                    console=console,
-                    methods=True,
-                )
-            str_out = capture.get()
-            pydoc.pager(str_out)
+                rich.inspect(selected.obj, console=console, **options)
+            pydoc.pager(capture.get())
 
-        elif key == "I":
-            with console.capture() as capture:
-                rich.inspect(self.explorer.selected_object.obj, console=console, all=True)
-            str_out = capture.get()
-            pydoc.pager(str_out)
+        return dispatch(
+            key,
+            [
+                bind("{", "}", action=switch_preview),
+                bind("d", action=toggle_docstring),
+                bind("p", action=toggle_value),
+                bind("f", action=fullscreen),
+                bind("O", action=open_in_editor),
+                bind("H", action=lambda: help(selected.obj)),
+                bind("i", action=lambda: rich_inspect(methods=True)),
+                bind("I", action=lambda: rich_inspect(all=True)),
+            ],
+        )
+
+    # Drawing #################################################################
+
+    def page(self, renderable: Any) -> None:
+        """Show `renderable` in the system pager (like `less`)"""
+        with console.capture() as capture:
+            console.print(renderable)
+        pydoc.pager(capture.get())
 
     def draw(self, *_):
         """Draw the application. the *_ argument is due to resize events and are unused"""
@@ -410,7 +424,7 @@ class ObjExploreApp:
         self.main_style = self.error_style
         self.draw()
         time.sleep(0.25)
-        self.main_style = self.main_style
+        self.main_style = self.default_style
 
 
 def _guess_name(obj: Any, frame: Optional[FrameType]) -> Optional[str]:

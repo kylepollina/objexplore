@@ -125,12 +125,16 @@ def test_return_selected_object():
     snippet = (
         "import objexplore\n"
         "data = {'first': 'hello', 'second': 'world'}\n"
+        "import signal\n"
         "result = objexplore.explore(data)\n"
         "print('RESULT=' + repr(result))\n"
+        "print('SIGWINCH_RESTORED=' + str(signal.getsignal(signal.SIGWINCH) == signal.SIG_DFL))\n"
     )
     status, output = run_in_pty(snippet, ["j", "r"])
     assert_clean_exit(status, output)
     assert "RESULT='world'" in output
+    # Otherwise resizing the terminal after quitting would redraw the explorer over the REPL
+    assert "SIGWINCH_RESTORED=True" in output
 
 
 def test_root_is_labelled_with_the_variable_name():
