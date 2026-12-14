@@ -1,5 +1,5 @@
 
-![logo](images/logo.png)
+![logo](https://raw.githubusercontent.com/kylepollina/objexplore/main/images/logo.png)
 
 Objexplore is an interactive Python object explorer for the terminal. Use it while debugging, or exploring a new library, or whatever!
 

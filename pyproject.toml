@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "Kyle Pollina", email = "kylepollina@pm.me" }]
 requires-python = ">=3.9"
 dependencies = [
-    "blessed>=1.17.12",
+    "blessed>=1.17.12,<1.40",  # 1.40+ waits up to 5s at startup in terminals that ignore its queries
     "rich>=11.0.0",
 ]
 classifiers = [
