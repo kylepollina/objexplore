@@ -14,7 +14,7 @@ Runs [ruff](https://docs.astral.sh/ruff/) to lint and [mypy](https://mypy-lang.o
 Formats the code with `ruff format` and applies ruff's safe lint fixes.
 
 ### `make play`
-Opens a Python REPL with lots of interesting test objects loaded (modules, dataclasses, huge containers, objects that misbehave, ...); call `explore(...)` on any of them. `make play obj=hostile` opens one object straight away, and `uv run python examples/playground.py --list` lists them. Objects are defined in [examples/playground.py](examples/playground.py).
+Opens the explorer on [examples/playground.py](examples/playground.py), a module full of interesting test objects: modules, dataclasses, inheritance, huge containers, callables, and objects that misbehave on purpose. Add new test cases there as top-level names.
 
 ### `make test`
 Opens objexplore on the `rich` package so you can try it out by hand. `make test-pandas` does the same with a pandas DataFrame.

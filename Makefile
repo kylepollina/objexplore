@@ -16,9 +16,9 @@ format:
 pytest:
 	uv run pytest
 
-# A REPL with lots of interesting objects loaded. `make play obj=hostile` opens one directly
+# Open the explorer on a module full of interesting test objects (examples/playground.py)
 play:
-	uv run python examples/playground.py $(obj)
+	uv run python examples/playground.py
 
 # Open the explorer on a real package to try it out by hand
 test:

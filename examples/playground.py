@@ -1,54 +1,58 @@
-"""A playground of interesting objects to try objexplore on by hand.
+"""A playground of interesting objects for trying objexplore by hand.
 
-    uv run python examples/playground.py              # REPL with every object loaded
-    uv run python examples/playground.py hostile      # open one object right away
-    uv run python examples/playground.py --list       # list the objects
+    make play
+    # or: uv run python examples/playground.py
 
-In the REPL, call explore() on anything, e.g. `explore(people)`.
-Quitting the explorer with `r` returns the selected object, so you can keep it:
-`x = explore(config)`.
+Opens the explorer on this module. Every public name below is something to explore:
+modules, dataclasses, inheritance, huge containers, callables, and objects that
+misbehave on purpose. Helper imports use _underscore names so they stay in the
+private pane (press [ or ] to see it).
 """
 
-import asyncio
-import code
-import collections
-import dataclasses
-import enum
-import functools
-import json
-import os
-import sys
-from typing import Any, Callable, Dict, List, Optional, Tuple
-from unittest.mock import MagicMock
+import asyncio as _asyncio
+import collections as _collections
+import dataclasses as _dataclasses
+import enum as _enum
+import functools as _functools
+import json as _json
+import os as _os
+import sys as _sys
+import typing as _t
+from unittest.mock import MagicMock as _MagicMock
 
-from objexplore import explore
+# Modules ######################################################################
+
+json_module = _json
+collections_module = _collections
+os_module = _os
+
 
 # Classes ######################################################################
 
 
-class Color(enum.Enum):
+class Color(_enum.Enum):
     RED = "red"
     GREEN = "green"
     BLUE = "blue"
 
 
-@dataclasses.dataclass
+@_dataclasses.dataclass
 class Address:
     street: str
     city: str
     zip_code: str
 
 
-@dataclasses.dataclass
+@_dataclasses.dataclass
 class Person:
     """Someone in the address book"""
 
     name: str
     age: int
-    email: Optional[str]
+    email: _t.Optional[str]
     address: Address
     favorite_color: Color = Color.BLUE
-    tags: List[str] = dataclasses.field(default_factory=list)
+    tags: _t.List[str] = _dataclasses.field(default_factory=list)
 
     @property
     def is_adult(self) -> bool:
@@ -60,10 +64,10 @@ class Person:
 
 
 class Animal:
-    """Base class, to try the class/inheritance views"""
+    """Base class, to try the class and inheritance views"""
 
     kingdom = "Animalia"
-    _registry: Dict[str, type] = {}
+    _registry: _t.Dict[str, type] = {}
 
     def __init__(self, name: str):
         self.name = name
@@ -127,7 +131,7 @@ class LyingDir:
         return ["real", "ghost", "phantom", 42]
 
 
-class Weird(list):
+class WeirdList(list):
     """A list subclass with extra attributes"""
 
     def __init__(self):
@@ -138,7 +142,9 @@ class Weird(list):
 # Functions ####################################################################
 
 
-def documented_function(a: int, b: str = "default", *args: Any, **kwargs: Any) -> Tuple[int, str]:
+def documented_function(
+    a: int, b: str = "default", *args: _t.Any, **kwargs: _t.Any
+) -> _t.Tuple[int, str]:
     """A function with a long docstring.
 
     Docstrings can contain [square brackets] and [/things that look like markup],
@@ -151,7 +157,7 @@ def documented_function(a: int, b: str = "default", *args: Any, **kwargs: Any) -
     return a, b
 
 
-def make_counter() -> Callable[[], int]:
+def make_counter() -> _t.Callable[[], int]:
     count = 0
 
     def counter() -> int:
@@ -163,7 +169,7 @@ def make_counter() -> Callable[[], int]:
 
 
 async def async_function() -> str:
-    await asyncio.sleep(0)
+    await _asyncio.sleep(0)
     return "done"
 
 
@@ -171,126 +177,78 @@ def generator_function():
     yield from range(3)
 
 
-# Objects ######################################################################
+# Your own data ################################################################
 
+ada = Person("Ada", 36, "ada@example.com", Address("1 Analytical Way", "London", "N1"), Color.GREEN)
+grace = Person("Grace", 85, None, Address("2 Compiler Ct", "Arlington", "22201"), tags=["navy"])
+sam = Person("Sam", 9, None, Address("3 Elm St", "Springfield", "00000"))
+people = [ada, grace, sam]
 
-def build_objects() -> Dict[str, Any]:
-    ada = Person(
-        "Ada", 36, "ada@example.com", Address("1 Analytical Way", "London", "N1"), Color.GREEN
+config = {
+    "debug": True,
+    "database": {"host": "localhost", "port": 5432, "options": {"timeout": 30, "retries": 3}},
+    "features": ["search", "filters", "stack"],
+    "empty_list": [],
+    "empty_dict": {},
+    "nothing": None,
+    "[brackets]": "a key that looks like rich markup",
+}
+
+deeply_nested = _functools.reduce(
+    lambda inner, i: {f"level_{i}": inner}, range(30), {"bottom": True}
+)
+
+# Containers ###################################################################
+
+mixed_list = [1, 2.5, "three", None, True, b"bytes", (4, 5), {6, 7}, {"eight": 8}, [9]]
+point = _collections.namedtuple("Point", "x y z")(1, 2, 3)
+word_counts = _collections.Counter("the quick brown fox jumps over the lazy dog".split())
+groups = _collections.defaultdict(list, {"admins": ["ada"], "users": ["grace", "sam"]})
+ordered = _collections.OrderedDict(first=1, second=2, third=3)
+frozen = frozenset({"a", "b", "c"})
+weird_list = WeirdList()
+
+# Big things ###################################################################
+
+huge_list = list(range(200_000))
+huge_dict = {f"key_{i}": i for i in range(50_000)}
+long_string = "lorem ipsum " * 10_000
+
+# Instances and callables ######################################################
+
+dog = Dog("Rex")
+counter = make_counter()
+lambda_function = lambda x, y=2: x * y  # noqa: E731
+generator = generator_function()
+builtin_function = len
+bound_method = ada.greet
+
+# Things that should not crash the explorer ####################################
+
+hostile = Hostile()
+lying_dir = LyingDir()
+mock = _MagicMock(name="api_client")
+mock.get("/users", params={"page": 1})
+mock.get("/users", params={"page": 2})
+mock.post("/users", json={"name": "Ada"})
+nothing = None
+number = 42
+
+try:
+    import pandas as _pd
+
+    dataframe = _pd.DataFrame(
+        {
+            "name": [p.name for p in people],
+            "age": [p.age for p in people],
+            "city": [p.address.city for p in people],
+        }
     )
-    grace = Person("Grace", 85, None, Address("2 Compiler Ct", "Arlington", "22201"), tags=["navy"])
-    kid = Person("Sam", 9, None, Address("3 Elm St", "Springfield", "00000"))
-
-    mock = MagicMock(name="api_client")
-    mock.get("/users", params={"page": 1})
-    mock.get("/users", params={"page": 2})
-    mock.post("/users", json={"name": "Ada"})
-
-    objects: Dict[str, Any] = {
-        # Modules
-        "json_module": json,
-        "collections_module": collections,
-        "os_module": os,
-        # Your own data
-        "people": [ada, grace, kid],
-        "ada": ada,
-        "config": {
-            "debug": True,
-            "database": {
-                "host": "localhost",
-                "port": 5432,
-                "options": {"timeout": 30, "retries": 3},
-            },
-            "features": ["search", "filters", "stack"],
-            "empty_list": [],
-            "empty_dict": {},
-            "nothing": None,
-            "[brackets]": "a key that looks like rich markup",
-        },
-        "deeply_nested": functools.reduce(
-            lambda inner, i: {f"level_{i}": inner}, range(30), {"bottom": True}
-        ),
-        # Containers
-        "mixed_list": [1, 2.5, "three", None, True, b"bytes", (4, 5), {6, 7}, {"eight": 8}, [9]],
-        "point": collections.namedtuple("Point", "x y z")(1, 2, 3),
-        "word_counts": collections.Counter("the quick brown fox jumps over the lazy dog".split()),
-        "groups": collections.defaultdict(list, {"admins": ["ada"], "users": ["grace", "sam"]}),
-        "ordered": collections.OrderedDict(first=1, second=2, third=3),
-        "frozen": frozenset({"a", "b", "c"}),
-        "weird_list": Weird(),
-        # Big things
-        "huge_list": list(range(200_000)),
-        "huge_dict": {f"key_{i}": i for i in range(50_000)},
-        "long_string": "lorem ipsum " * 10_000,
-        # Classes and inheritance
-        "Dog": Dog,
-        "dog": Dog("Rex"),
-        "Animal": Animal,
-        "Color": Color,
-        # Callables
-        "documented_function": documented_function,
-        "counter": make_counter(),
-        "lambda_function": lambda x, y=2: x * y,
-        "async_function": async_function,
-        "generator": generator_function(),
-        "builtin_function": len,
-        "bound_method": ada.greet,
-        # Things that should not crash the explorer
-        "hostile": Hostile(),
-        "lying_dir": LyingDir(),
-        "mock": mock,
-        "nothing": None,
-        "number": 42,
-    }
-
-    try:
-        import pandas as pd
-
-        objects["dataframe"] = pd.DataFrame(
-            {
-                "name": [p.name for p in objects["people"]],
-                "age": [p.age for p in objects["people"]],
-                "city": [p.address.city for p in objects["people"]],
-            }
-        )
-    except ImportError:
-        pass
-
-    return objects
-
-
-def print_menu(objects: Dict[str, Any]) -> None:
-    width = max(len(name) for name in objects)
-    for name, obj in objects.items():
-        print(f"  {name:<{width}}  {type(obj).__name__}")
-
-
-def main(argv: List[str]) -> None:
-    objects = build_objects()
-
-    if argv and argv[0] in ("-l", "--list"):
-        print_menu(objects)
-        return
-
-    if argv:
-        name = argv[0]
-        if name not in objects:
-            print(f"No object named {name!r}. Choose one of:\n")
-            print_menu(objects)
-            sys.exit(1)
-        result = explore(objects[name], name=name)
-        if result is not None:
-            print(f"explore() returned: {result!r:.500}")
-        return
-
-    print("objexplore playground. These objects are loaded:\n")
-    print_menu(objects)
-    banner = (
-        "\nTry: explore(people)   or   x = explore(config)  (press r in the explorer to return x)"
-        "\nctrl-d to exit"
-    )
-    code.interact(banner=banner, local={"explore": explore, **objects}, exitmsg="")
+except ImportError:
+    pass
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    from objexplore import explore
+
+    explore(_sys.modules[__name__], name="playground")
