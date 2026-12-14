@@ -1,15 +1,24 @@
 # Contributing
 
+Development uses [uv](https://docs.astral.sh/uv/). `uv sync` creates a `.venv` with objexplore and the dev tools installed.
+
 ## Running the [makefile](https://github.com/kylepollina/objexplore/blob/main/Makefile)
 
 ### `make pytest`
-Runs the pytests for this package. Make sure to install the dev requirements in `dev-requirements.txt`
+Runs the tests. `tests/test_smoke.py` opens the real explorer in a pseudo-terminal and presses keys, so it is slower than the rest and is skipped on Windows.
 
 ### `make check`
-Running `make check` will run [mypy](http://mypy-lang.org/) and [flake8](https://flake8.pycqa.org/en/latest/) to check the code is typed correctly and to make sure it follows the [PEP8](https://www.python.org/dev/peps/pep-0008/) guidelines.
+Runs [ruff](https://docs.astral.sh/ruff/) to lint and [mypy](https://mypy-lang.org/) to type check.
 
 ### `make format`
-Running `make format` will run the [black](https://pypi.org/project/black/) code formatter to automatically format the code.
+Formats the code with `ruff format` and applies ruff's safe lint fixes.
 
 ### `make test`
-Running `make test` will open up objexplore and explore the `rich` package for testing.
+Opens objexplore on the `rich` package so you can try it out by hand. `make test-pandas` does the same with a pandas DataFrame.
+
+## Code layout
+
+- `objexplore/objexplore.py`: the app, its main loop, and the key handlers
+- `objexplore/keys.py`: key binding helpers
+- `objexplore/cached_object.py`: wraps each explored object; computes its attributes, repr, docstring, etc. lazily and safely
+- `objexplore/explorer.py`, `overview.py`, `filter.py`, `stack.py`, `help_layout.py`: the panes

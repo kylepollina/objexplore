@@ -33,6 +33,12 @@ import rich
 explore(rich)
 ```
 
+The explorer labels the object with the name of the variable you passed in. To use a different label, pass `name`:
+
+```python
+explore(rich, name="the rich package")
+```
+
 ## Features
 
 - [Type filters](#type-filters)
