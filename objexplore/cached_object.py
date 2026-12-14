@@ -4,7 +4,6 @@ import inspect
 import pkgutil
 import reprlib
 import types
-from dataclasses import dataclass
 from functools import cached_property
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
@@ -175,9 +174,9 @@ class CachedObject:
         self.filtered_public_attributes: Dict[str, CachedObject] = {}
         self.filtered_private_attributes: Dict[str, CachedObject] = {}
         self.filtered_dict: Dict[Any, FilteredDictKey] = {}
-        self.filtered_list: List[Tuple[Text, CachedObject]] = []
+        self.filtered_list: List[ListRow] = []
         self._dict_items: List[Tuple[Any, FilteredDictKey]] = []
-        self._list_items: List[Tuple[Text, CachedObject]] = []
+        self._list_items: List[ListRow] = []
 
         self.num_public_attributes = 0
         self.num_private_attributes = 0
@@ -424,13 +423,8 @@ class CachedObject:
             except Exception:
                 items = []
             for key, val in items:
-                repr_val = type_text(val)
-                if is_empty(val):
-                    repr_val.stylize("dim")
-                line = Text(" ") + index_text(key) + Text(": ") + repr_val
-                line.overflow = "ellipsis"
                 cached_obj = CachedObject(val, parent_path=self.dotpath, index=key)
-                self._dict_items.append((key, FilteredDictKey(text=line, cached_object=cached_obj)))
+                self._dict_items.append((key, FilteredDictKey(key, cached_obj)))
 
         if isinstance(self.obj, (list, tuple, set, frozenset)):
             try:
@@ -438,17 +432,8 @@ class CachedObject:
             except Exception:
                 items = []
             for index, item in items:
-                line = (
-                    Text(" [", style=Style(color="white"))
-                    + Text(str(index), style=Style(color="blue"))
-                    + Text("] ", style=Style(color="white"))
-                    + type_text(item)
-                )
-                if is_empty(item):
-                    line.stylize("dim")
-                self._list_items.append(
-                    (line, CachedObject(item, parent_path=self.dotpath, index=index))
-                )
+                cached_obj = CachedObject(item, parent_path=self.dotpath, index=index)
+                self._list_items.append(ListRow(index, cached_obj))
 
         self.filter()
 
@@ -547,9 +532,7 @@ class CachedObject:
         self.num_filtered_dict_keys = len(self.filtered_dict)
 
         self.filtered_list = [
-            (line, cached_obj)
-            for line, cached_obj in self._list_items
-            if self._passes_filters(cached_obj)
+            row for row in self._list_items if self._passes_filters(row.cached_object)
         ]
         self.num_filtered_list_items = len(self.filtered_list)
 
@@ -572,13 +555,64 @@ class CachedObject:
         )
 
 
-@dataclass
 class FilteredDictKey:
-    """A row in the dict view: the rendered line and the value it points to"""
+    """A row in the dict view. Its text is built the first time the row is drawn, since a big
+    dict has far more rows than fit on screen."""
 
-    text: Text
-    cached_object: CachedObject
+    __slots__ = ("key", "cached_object", "_text")
+
+    def __init__(self, key: Any, cached_object: CachedObject):
+        self.key = key
+        self.cached_object = cached_object
+        self._text: Optional[Text] = None
+
+    @property
+    def text(self) -> Text:
+        if self._text is None:
+            value = self.cached_object.obj
+            repr_val = type_text(value)
+            if is_empty(value):
+                repr_val.stylize("dim")
+            self._text = Text(" ") + index_text(self.key) + Text(": ") + repr_val
+            self._text.overflow = "ellipsis"
+        return self._text
 
     def __iter__(self):
         yield self.text
         yield self.cached_object
+
+
+class ListRow:
+    """A row in the list/tuple/set view, e.g. ` [3] <class 'int'>`. Like FilteredDictKey, its
+    text is built the first time the row is drawn."""
+
+    __slots__ = ("index", "cached_object", "_text")
+
+    def __init__(self, index: int, cached_object: CachedObject):
+        self.index = index
+        self.cached_object = cached_object
+        self._text: Optional[Text] = None
+
+    @property
+    def text(self) -> Text:
+        if self._text is None:
+            item = self.cached_object.obj
+            self._text = (
+                Text(" [", style=Style(color="white"))
+                + Text(str(self.index), style=Style(color="blue"))
+                + Text("] ", style=Style(color="white"))
+                + type_text(item)
+            )
+            if is_empty(item):
+                self._text.stylize("dim")
+        return self._text
+
+    def __iter__(self):
+        # Rows used to be (text, cached_object) tuples; keep unpacking working
+        yield self.text
+        yield self.cached_object
+
+    def __getitem__(self, position: int) -> Any:
+        if position in (1, -1):
+            return self.cached_object  # without building the text
+        return (self.text, self.cached_object)[position]

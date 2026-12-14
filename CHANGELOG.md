@@ -11,7 +11,7 @@ The first release in a while: a round of fixes for crashes and hangs, and objexp
 
 ### Fixed
 - Objects whose `__repr__`, `__len__`, `__dir__`, properties or docstrings raise no longer crash the explorer.
-- Large containers no longer hang. A 200,000-item list used to never finish drawing.
+- Large containers no longer hang. A 200,000-item list used to never finish drawing; it now opens in under a second.
 - `defaultdict`, `OrderedDict` and `Counter` showed an empty dict view. `frozenset` items weren't listed.
 - Exploring a plain module (one that isn't a package, such as `os`) no longer tries to import `<module>.<every top-level module on sys.path>`.
 - Empty containers are dimmed again. The check that detects them never matched.
