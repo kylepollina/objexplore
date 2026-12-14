@@ -24,6 +24,6 @@ The first release in a while: a round of fixes for crashes and hangs, and objexp
 - The "report an issue" link is properly encoded.
 
 ### Dependencies
-- Requires Python 3.9 or later, and is tested on 3.9 through 3.14.
+- Requires Python 3.9 or later, and is tested on 3.9 through 3.15.
 - `blessed>=1.17.12,<1.40`, loosened from an exact pin on 1.17.12. blessed 1.40 and later query the terminal at startup and wait up to 5 seconds when it doesn't answer, so they're excluded for now.
 - `rich>=11.0.0`, raised from 10.9.0.
